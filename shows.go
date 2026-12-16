@@ -22,7 +22,7 @@ func RGB() show {
 // Rainbow is RainbowWaves centered on the middle of the strip.
 func Rainbow() show { return RainbowWaves(lights / 2) }
 
-const waveCenter = 40
+const waveCenter = 34
 
 // Waves is RainbowWaves with a fixed center point.
 func Waves() show { return RainbowWaves(waveCenter) }
@@ -98,7 +98,7 @@ func Lava() show {
 						q = 2*L - q // bounce off the end
 					}
 					d := float64(i) - q
-					w := math.Exp(-d*d / (2 * bl.width * bl.width))
+					w := math.Exp(-d * d / (2 * bl.width * bl.width))
 					br, bg, bb := hsvRGB(bl.hue+t*2, 0.9, 1)
 					r += w * br
 					g += w * bg
@@ -178,7 +178,7 @@ func Splash() show {
 	var splashes []splash
 	return func(yield func([]pixel) bool) {
 		for {
-			if rand.Float64() < 0.15 {
+			if rand.Float64() < 0.25 {
 				splashes = append(splashes, splash{
 					c:     rand.Float64() * float64(lights),
 					sigma: 1,
@@ -262,4 +262,3 @@ func rgbw(r, g, b float64) pixel {
 	w := min(r, g, b, 1)
 	return pixel(rgb8(min(1, r-w))<<24 | rgb8(min(1, g-w))<<16 | rgb8(min(1, b-w))<<8 | rgb8(w))
 }
-
