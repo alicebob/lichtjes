@@ -24,6 +24,7 @@ var (
 	prog = map[string]func() show{
 		"rgb":     RGB,
 		"rainbow": Rainbow,
+		"waves":   Waves,
 	}
 )
 
@@ -64,12 +65,16 @@ func main() {
 	}
 	defer c.Close()
 
+	termOn := isTerminal(os.Stdout)
 	tick := time.Second * time.Duration(1.0/fps)
 	s := newStream(universe)
 	for frame := range program {
 		s.Sequence++
 		if _, err := c.Write(s.Frame(frame)); err != nil {
 			log.Printf("write: %s", err)
+		}
+		if termOn {
+			draw(os.Stdout, frame)
 		}
 		time.Sleep(tick)
 	}
