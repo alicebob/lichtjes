@@ -28,6 +28,7 @@ var (
 		"plasma":    Plasma,
 		"lava":      Lava,
 		"raindrops": Raindrops,
+		"splash":    Splash,
 	}
 )
 

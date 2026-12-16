@@ -156,6 +156,69 @@ func Raindrops() show {
 	}
 }
 
+// splashPalette holds the RGB colors a splash can take.
+var splashPalette = [][3]float64{
+	{1, 0.1, 0.1}, // red
+	{1, 0.5, 0},   // orange
+	{1, 1, 0},     // yellow
+	{0.2, 1, 0.2}, // green
+	{0, 1, 1},     // cyan
+	{0.3, 0.3, 1}, // blue
+	{1, 0, 1},     // magenta
+}
+
+// Splash keeps the bar white and occasionally splashes a colored bulb
+// that expands while fading out, like a raindrop hitting pavement.
+func Splash() show {
+	frame := make([]pixel, lights)
+	type splash struct {
+		c, sigma, a float64
+		col         [3]float64
+	}
+	var splashes []splash
+	return func(yield func([]pixel) bool) {
+		for {
+			if rand.Float64() < 0.15 {
+				splashes = append(splashes, splash{
+					c:     rand.Float64() * float64(lights),
+					sigma: 1,
+					a:     1,
+					col:   splashPalette[rand.Intn(len(splashPalette))],
+				})
+			}
+			alive := splashes[:0]
+			for _, s := range splashes {
+				s.sigma += 0.4 // expand
+				s.a *= 0.90    // fade
+				if s.a > 0.02 {
+					alive = append(alive, s)
+				}
+			}
+			splashes = alive
+			for i := range frame {
+				var w, r, g, b float64
+				for _, s := range splashes {
+					d := float64(i) - s.c
+					x := s.a * math.Exp(-d*d/(2*s.sigma*s.sigma))
+					w += x
+					r += x * s.col[0]
+					g += x * s.col[1]
+					b += x * s.col[2]
+				}
+				if w > 0 {
+					r, g, b = r/w, g/w, b/w // average hue where splashes overlap
+				}
+				w = min(w, 1)
+				// splash color at intensity w over a white background
+				frame[i] = pixel(rgb8(w*r)<<24 | rgb8(w*g)<<16 | rgb8(w*b)<<8 | rgb8(1-w))
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.
 func hsv(h, s, v float64) pixel {
 	r, g, b := hsvRGB(h, s, v)
@@ -189,7 +252,7 @@ func hsvRGB(h, s, v float64) (r, g, b float64) {
 }
 
 func rgb8(f float64) uint32 {
-	return uint32(f*255 + 0.5)
+	return uint32(min(1, max(0, f))*255 + 0.5)
 }
 
 // rgbw packs RGB floats into a pixel, moving the common part of the channels
