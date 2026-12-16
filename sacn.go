@@ -1,7 +1,5 @@
 package main
 
-// adapted from github.com/marrasen/gunim-dmx@v0.0.0-20261018150839-750404a99f76/sacn/sacn.go
-
 import (
 	"encoding/binary"
 	"math"
@@ -38,12 +36,22 @@ var gammaLUT = func() [256]byte {
 	return l
 }()
 
-// wire returns p with every channel gamma-encoded for the LED strip.
-func (p pixel) wire() pixel {
+// gamma returns p with every channel gamma-encoded for the LED strip.
+func (p pixel) gamma() pixel {
 	return pixel(gammaLUT[p>>24&0xff])<<24 |
 		pixel(gammaLUT[p>>16&0xff])<<16 |
 		pixel(gammaLUT[p>>8&0xff])<<8 |
 		pixel(gammaLUT[p&0xff])
+}
+
+// gammaAll returns pixels gamma-encoded into a fixed-size packet array,
+// leaving the caller's slice untouched for the terminal preview.
+func gammaAll(pixels []pixel) [maxLights]pixel {
+	var w [maxLights]pixel
+	for i := 0; i < len(pixels) && i < maxLights; i++ {
+		w[i] = pixels[i].gamma()
+	}
+	return w
 }
 
 func newStream(uni int) *Stream {
@@ -54,33 +62,69 @@ func newStream(uni int) *Stream {
 		Universe: uni,
 	}
 }
-func (s Stream) Frame(pixels []pixel) []byte {
-	n := len(pixels)*4 + 126
-	b := make([]byte, n)
-	enc := binary.BigEndian
-	// The root layer.
-	enc.PutUint16(b[0:], 0x0010)
-	copy(b[4:], "ASC-E1.17")
-	enc.PutUint16(b[16:], 0x7000|uint16(n-16))
-	enc.PutUint32(b[18:], 0x00000004)
-	copy(b[22:38], s.CID[:])
-	// The framing layer.
-	enc.PutUint16(b[38:], 0x7000|uint16(n-38))
-	enc.PutUint32(b[40:], 0x00000002)
-	copy(b[44:108], s.Source)
-	b[108] = byte(min(200, max(0, s.Priority)))
-	b[111] = s.Sequence
-	enc.PutUint16(b[113:], uint16(s.Universe))
-	// The DMP layer, which carries the start code and the channels.
-	enc.PutUint16(b[115:], 0x7000|uint16(n-115))
-	b[117] = 0x02
-	b[118] = 0xa1
-	enc.PutUint16(b[121:], 0x0001)
-	enc.PutUint16(b[123:], uint16(len(pixels)*4+1)) // start code + channel data
-	b[125] = 0                                      // start code
-	b = b[:126]
-	for _, p := range pixels {
-		b, _ = binary.Append(b, enc, p.wire())
+
+// maxLights is the most RGBW lights that fit in one DMX universe:
+// 512 channels / 4 channels per light.
+const maxLights = 512 / 4
+
+// sacnPacket is one sACN data packet. Field order is the wire order; binary
+// encodes struct fields sequentially, no padding.
+type sacnPacket struct {
+	Preamble  uint16   // 0x0010
+	Postamble uint16   // 0
+	ACNID     [12]byte // "ASC-E1.17"
+	RootLen   uint16   // flags 0x7000 + length of the rest of the root layer
+	RootVec   uint32   // 0x00000004
+	CID       [16]byte
+	FrameLen  uint16 // flags 0x7000 + length of the rest of the framing layer
+	FrameVec  uint32 // 0x00000002
+	Source    [64]byte
+	Priority  byte
+	SyncAddr  uint16 // 0
+	Sequence  byte
+	Options   byte // 0
+	Universe  uint16
+	DMPLen    uint16           // flags 0x7000 + length of the rest of the DMP layer
+	DMPVec    byte             // 0x02
+	DMPType   byte             // 0xa1
+	FirstAddr uint32           // 0x00000001
+	PropCount uint16           // start code + channel data
+	StartCode byte             // 0
+	Data      [maxLights]pixel // channel data, gamma-encoded
+}
+
+// fixed returns s as a fixed-width, zero-padded array, e.g. fixed[[12]byte](s).
+func fixed[A ~[12]byte | ~[64]byte](s string) A {
+	var b A
+	for i := 0; i < len(s) && i < len(b); i++ {
+		b[i] = s[i]
 	}
 	return b
+}
+
+// Frame marshals one sACN data packet with a single binary.Append and trims
+// the unused tail, so the header lengths describe the actual packet size.
+func (s Stream) Frame(pixels []pixel) []byte {
+	n := 126 + min(len(pixels), maxLights)*4
+	p := sacnPacket{
+		Preamble:  0x0010,
+		ACNID:     fixed[[12]byte]("ASC-E1.17"),
+		RootLen:   0x7000 | uint16(n-16),
+		RootVec:   0x00000004,
+		CID:       s.CID,
+		FrameLen:  0x7000 | uint16(n-38),
+		FrameVec:  0x00000002,
+		Source:    fixed[[64]byte](s.Source),
+		Priority:  byte(min(200, max(0, s.Priority))),
+		Sequence:  s.Sequence,
+		Universe:  uint16(s.Universe),
+		DMPLen:    0x7000 | uint16(n-115),
+		DMPVec:    0x02,
+		DMPType:   0xa1,
+		FirstAddr: 0x00000001,
+		PropCount: uint16(n - 126 + 1), // start code + channel data
+		Data:      gammaAll(pixels),
+	}
+	b, _ := binary.Append(nil, binary.BigEndian, p)
+	return b[:n]
 }
