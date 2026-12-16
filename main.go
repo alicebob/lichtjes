@@ -11,7 +11,7 @@ import (
 )
 
 type (
-	pixelGen func() iter.Seq[[]pixel]
+	show iter.Seq[[]pixel]
 )
 
 var (
@@ -21,7 +21,7 @@ var (
 	universe = 1
 	fps      = float32(1) // 0.1 is fine
 
-	prog = map[string]pixelGen{
+	prog = map[string]func() show{
 		"rgb":     RGB,
 		"rainbow": Rainbow,
 	}
@@ -29,10 +29,10 @@ var (
 
 func main() {
 	flag.Parse()
-	var program pixelGen
+	var program show
 	switch flag.NArg() {
 	case 0:
-		program = RGB
+		program = RGB()
 	case 1:
 		p := flag.Arg(0)
 		pr, ok := prog[p]
@@ -40,7 +40,10 @@ func main() {
 			fmt.Printf("invalid program: %s\n", p)
 			os.Exit(2)
 		}
-		program = pr
+		program = pr()
+	default:
+		flag.Usage()
+		os.Exit(1)
 	}
 
 	fmt.Printf("server: %s:%d\n", dest, port)
@@ -50,20 +53,20 @@ func main() {
 
 	ip := net.ParseIP(dest)
 	if ip == nil {
-		log.Fatalf("invalid IP: %s", dest)
+		log.Printf("invalid IP: %s", dest)
 		os.Exit(2)
 	}
 	addr := &net.UDPAddr{IP: ip, Port: port}
 	c, err := net.DialUDP("udp4", nil, addr)
 	if err != nil {
-		log.Fatalf("dial error: %s", err)
+		log.Printf("dial error: %s", err)
 		os.Exit(3)
 	}
 	defer c.Close()
 
 	tick := time.Second * time.Duration(1.0/fps)
 	s := newStream(universe)
-	for frame := range program() {
+	for frame := range program {
 		s.Sequence++
 		if _, err := c.Write(s.Frame(frame)); err != nil {
 			log.Printf("write: %s", err)
@@ -77,19 +80,3 @@ func flush(u []pixel, c pixel) {
 		u[i] = c
 	}
 }
-
-func RGB() iter.Seq[[]pixel] {
-	frame := make([]pixel, lights)
-	return func(yield func([]pixel) bool) {
-		for {
-			for _, c := range []pixel{red, green, blue} {
-				flush(frame, c)
-				if !yield(frame) {
-					return
-				}
-			}
-		}
-	}
-}
-
-var Rainbow = RGB

@@ -11,7 +11,7 @@ type (
 	Stream struct {
 		CID      uuid.UUID
 		Priority int
-		Source   string // 0..200
+		Source   string // max 64 bytes
 		Universe int
 		Sequence byte
 	}
@@ -20,8 +20,6 @@ type (
 )
 
 const (
-	channels = 512
-
 	red   = pixel(255 << 24)
 	green = pixel(255 << 16)
 	blue  = pixel(255 << 8)
@@ -58,8 +56,8 @@ func (s Stream) Frame(pixels []pixel) []byte {
 	b[117] = 0x02
 	b[118] = 0xa1
 	enc.PutUint16(b[121:], 0x0001)
-	enc.PutUint16(b[123:], channels+1)
-	b[125] = 0 // start code
+	enc.PutUint16(b[123:], uint16(len(pixels)*4+1)) // start code + channel data
+	b[125] = 0                                      // start code
 	b, _ = binary.Append(b[:126], enc, pixels)
 	// copy(b[126:], pixels[:])
 	return b
