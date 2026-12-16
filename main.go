@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"iter"
 	"log"
@@ -9,15 +10,44 @@ import (
 	"time"
 )
 
+type (
+	pixelGen func() iter.Seq[[]pixel]
+)
+
 var (
 	dest     = "192.168.2.5"
 	port     = 5568
 	lights   = 50
 	universe = 1
+	fps      = float32(1) // 0.1 is fine
+
+	prog = map[string]pixelGen{
+		"rgb":     RGB,
+		"rainbow": Rainbow,
+	}
 )
 
 func main() {
-	fmt.Print("hi\n")
+	flag.Parse()
+	var program pixelGen
+	switch flag.NArg() {
+	case 0:
+		program = RGB
+	case 1:
+		p := flag.Arg(0)
+		pr, ok := prog[p]
+		if !ok {
+			fmt.Printf("invalid program: %s\n", p)
+			os.Exit(2)
+		}
+		program = pr
+	}
+
+	fmt.Printf("server: %s:%d\n", dest, port)
+	fmt.Printf("lights: %d\n", lights)
+	fmt.Printf("fps   : %.2f\n", fps)
+	fmt.Printf("\n")
+
 	ip := net.ParseIP(dest)
 	if ip == nil {
 		log.Fatalf("invalid IP: %s", dest)
@@ -31,14 +61,14 @@ func main() {
 	}
 	defer c.Close()
 
+	tick := time.Second * time.Duration(1.0/fps)
 	s := newStream(universe)
-	for frame := range RGB() {
+	for frame := range program() {
 		s.Sequence++
-		fmt.Printf("ping\n")
 		if _, err := c.Write(s.Frame(frame)); err != nil {
 			log.Printf("write: %s", err)
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(tick)
 	}
 }
 
@@ -53,7 +83,6 @@ func RGB() iter.Seq[[]pixel] {
 	return func(yield func([]pixel) bool) {
 		for {
 			for _, c := range []pixel{red, green, blue} {
-				fmt.Printf("c: %032b\n", c)
 				flush(frame, c)
 				if !yield(frame) {
 					return
@@ -62,3 +91,5 @@ func RGB() iter.Seq[[]pixel] {
 		}
 	}
 }
+
+var Rainbow = RGB
