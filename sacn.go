@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/binary"
+	"math"
 	"uuid"
 )
 
@@ -25,6 +26,25 @@ const (
 	blue  = pixel(255 << 8)
 	white = pixel(255 << 0)
 )
+
+// gammaLUT encodes a channel byte for the strip. Screens apply ~2.2 gamma but
+// LEDs are linear, so sending raw bytes makes mid-tones render much paler on
+// the lights than in the terminal preview (washed-out, purple-ish colors).
+var gammaLUT = func() [256]byte {
+	var l [256]byte
+	for i := range l {
+		l[i] = byte(math.Round(255 * math.Pow(float64(i)/255, 2.2)))
+	}
+	return l
+}()
+
+// wire returns p with every channel gamma-encoded for the LED strip.
+func (p pixel) wire() pixel {
+	return pixel(gammaLUT[p>>24&0xff])<<24 |
+		pixel(gammaLUT[p>>16&0xff])<<16 |
+		pixel(gammaLUT[p>>8&0xff])<<8 |
+		pixel(gammaLUT[p&0xff])
+}
 
 func newStream(uni int) *Stream {
 	return &Stream{
@@ -58,7 +78,9 @@ func (s Stream) Frame(pixels []pixel) []byte {
 	enc.PutUint16(b[121:], 0x0001)
 	enc.PutUint16(b[123:], uint16(len(pixels)*4+1)) // start code + channel data
 	b[125] = 0                                      // start code
-	b, _ = binary.Append(b[:126], enc, pixels)
-	// copy(b[126:], pixels[:])
+	b = b[:126]
+	for _, p := range pixels {
+		b, _ = binary.Append(b, enc, p.wire())
+	}
 	return b
 }
