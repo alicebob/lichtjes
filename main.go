@@ -19,7 +19,7 @@ var (
 	port     = 5568
 	lights   = 50
 	universe = 1
-	fps      = float32(1) // 0.1 is fine
+	fps      float64 // < 1.0 is fine
 
 	prog = map[string]func() show{
 		"rgb":       RGB,
@@ -30,10 +30,14 @@ var (
 		"raindrops": Raindrops,
 		"splash":    Splash,
 	}
+
+	flagFPS = flag.Float64("fps", 1, "Frames per second")
 )
 
 func main() {
 	flag.Parse()
+	fps = *flagFPS
+
 	var program show
 	switch flag.NArg() {
 	case 0:
