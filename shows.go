@@ -49,8 +49,76 @@ func RainbowWaves(n int) show {
 	}
 }
 
+// Plasma morphs slowly through shifting waves of color.
+func Plasma() show {
+	frame := make([]pixel, lights)
+	return func(yield func([]pixel) bool) {
+		t := 0.0
+		for {
+			for i := range frame {
+				x := float64(i)
+				v := math.Sin(x*0.30+t) + math.Sin(x*0.13-t*0.7) + math.Sin((x+t)*0.21)
+				frame[i] = hsv(t*10+v*50, 0.8, 0.95)
+			}
+			if !yield(frame) {
+				return
+			}
+			t += 0.15
+		}
+	}
+}
+
+// Lava drifts a few soft glowing blobs back and forth along the string.
+func Lava() show {
+	frame := make([]pixel, lights)
+	L := float64(lights)
+	type blob struct {
+		off, speed, hue, width float64
+	}
+	blobs := []blob{
+		{5, 0.25, 20, 6},    // orange
+		{22, -0.18, 330, 8}, // rose
+		{40, 0.12, 260, 5},  // violet
+		{12, -0.3, 180, 4},  // teal
+	}
+	return func(yield func([]pixel) bool) {
+		t := 0.0
+		for {
+			for i := range frame {
+				var r, g, b float64
+				for _, bl := range blobs {
+					q := math.Mod(t*bl.speed+bl.off, 2*L)
+					if q < 0 {
+						q += 2 * L
+					}
+					if q > L {
+						q = 2*L - q // bounce off the end
+					}
+					d := float64(i) - q
+					w := math.Exp(-d*d / (2 * bl.width * bl.width))
+					br, bg, bb := hsvRGB(bl.hue+t*2, 0.9, 1)
+					r += w * br
+					g += w * bg
+					b += w * bb
+				}
+				frame[i] = rgbw(r, g, b)
+			}
+			if !yield(frame) {
+				return
+			}
+			t++
+		}
+	}
+}
+
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.
 func hsv(h, s, v float64) pixel {
+	r, g, b := hsvRGB(h, s, v)
+	return pixel(rgb8(r)<<24 | rgb8(g)<<16 | rgb8(b)<<8)
+}
+
+// hsvRGB converts a color in HSV (h in degrees, s and v in [0,1]) to RGB, each in [0,1].
+func hsvRGB(h, s, v float64) (r, g, b float64) {
 	h = math.Mod(h, 360)
 	if h < 0 {
 		h += 360
@@ -58,7 +126,6 @@ func hsv(h, s, v float64) pixel {
 	c := v * s
 	x := c * (1 - math.Abs(math.Mod(h/60, 2)-1))
 	m := v - c
-	var r, g, b float64
 	switch {
 	case h < 60:
 		r, g, b = c, x, 0
@@ -73,9 +140,17 @@ func hsv(h, s, v float64) pixel {
 	default:
 		r, g, b = c, 0, x
 	}
-	return pixel(rgb8(r+m)<<24 | rgb8(g+m)<<16 | rgb8(b+m)<<8)
+	return r + m, g + m, b + m
 }
 
 func rgb8(f float64) uint32 {
 	return uint32(f*255 + 0.5)
+}
+
+// rgbw packs RGB floats into a pixel, moving the common part of the channels
+// into the white channel (standard RGB->RGBW conversion), so bright mixes
+// glow via the white LED instead of clipping RGB to white.
+func rgbw(r, g, b float64) pixel {
+	w := min(r, g, b, 1)
+	return pixel(rgb8(min(1, r-w))<<24 | rgb8(min(1, g-w))<<16 | rgb8(min(1, b-w))<<8 | rgb8(w))
 }

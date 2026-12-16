@@ -25,6 +25,8 @@ var (
 		"rgb":     RGB,
 		"rainbow": Rainbow,
 		"waves":   Waves,
+		"plasma":  Plasma,
+		"lava":    Lava,
 	}
 )
 
