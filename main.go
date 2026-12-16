@@ -22,11 +22,12 @@ var (
 	fps      = float32(1) // 0.1 is fine
 
 	prog = map[string]func() show{
-		"rgb":     RGB,
-		"rainbow": Rainbow,
-		"waves":   Waves,
-		"plasma":  Plasma,
-		"lava":    Lava,
+		"rgb":       RGB,
+		"rainbow":   Rainbow,
+		"waves":     Waves,
+		"plasma":    Plasma,
+		"lava":      Lava,
+		"raindrops": Raindrops,
 	}
 )
 
@@ -68,7 +69,7 @@ func main() {
 	defer c.Close()
 
 	termOn := isTerminal(os.Stdout)
-	tick := time.Second * time.Duration(1.0/fps)
+	tick := time.Second / time.Duration(fps)
 	s := newStream(universe)
 	for frame := range program {
 		s.Sequence++

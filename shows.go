@@ -1,6 +1,9 @@
 package main
 
-import "math"
+import (
+	"math"
+	"math/rand"
+)
 
 func RGB() show {
 	frame := make([]pixel, lights)
@@ -111,6 +114,48 @@ func Lava() show {
 	}
 }
 
+// Raindrops spawns drops at random positions that slide along the string
+// with a fading trail, in cold blue-white.
+func Raindrops() show {
+	frame := make([]pixel, lights)
+	glow := make([]float64, lights) // persistent, decays each frame
+	type drop struct {
+		x, v float64
+	}
+	var drops []drop
+	return func(yield func([]pixel) bool) {
+		for {
+			for i := range glow {
+				glow[i] *= 0.8
+			}
+			if rand.Float64() < 0.5 {
+				v := 1 + rand.Float64()*2
+				if rand.Intn(2) == 0 {
+					v = -v
+				}
+				drops = append(drops, drop{x: rand.Float64() * float64(lights), v: v})
+			}
+			alive := drops[:0]
+			for _, d := range drops {
+				d.x += d.v
+				if d.x < 0 || d.x >= float64(lights) {
+					continue // fell off the end
+				}
+				glow[int(d.x)] += 1.2
+				alive = append(alive, d)
+			}
+			drops = alive
+			for i := range frame {
+				g := glow[i]
+				frame[i] = rgbw(0.4*g, 0.7*g, 1.0*g)
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.
 func hsv(h, s, v float64) pixel {
 	r, g, b := hsvRGB(h, s, v)
@@ -154,3 +199,4 @@ func rgbw(r, g, b float64) pixel {
 	w := min(r, g, b, 1)
 	return pixel(rgb8(min(1, r-w))<<24 | rgb8(min(1, g-w))<<16 | rgb8(min(1, b-w))<<8 | rgb8(w))
 }
+
