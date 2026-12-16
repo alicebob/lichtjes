@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"iter"
 	"log"
 	"net"
 	"os"
@@ -31,24 +32,33 @@ func main() {
 	defer c.Close()
 
 	s := newStream(universe)
-
-	rgbw := make([]byte, lights*4)
-	for {
-		fmt.Printf("pling\n")
-		for i := range lights {
-			set(rgbw, i, 255, 0, 0, 0)
-		}
+	for frame := range RGB() {
 		s.Sequence++
-		if _, err := c.Write(s.Encode(rgbw)); err != nil {
+		fmt.Printf("ping\n")
+		if _, err := c.Write(s.Frame(frame)); err != nil {
 			log.Printf("write: %s", err)
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(500 * time.Millisecond)
 	}
 }
 
-func set(u []byte, i int, r, g, b, w byte) {
-	u[i*4+0] = r
-	u[i*4+1] = g
-	u[i*4+2] = b
-	u[i*4+3] = w
+func flush(u []pixel, c pixel) {
+	for i := range u {
+		u[i] = c
+	}
+}
+
+func RGB() iter.Seq[[]pixel] {
+	frame := make([]pixel, lights)
+	return func(yield func([]pixel) bool) {
+		for {
+			for _, c := range []pixel{red, green, blue} {
+				fmt.Printf("c: %032b\n", c)
+				flush(frame, c)
+				if !yield(frame) {
+					return
+				}
+			}
+		}
+	}
 }

@@ -1,21 +1,32 @@
 package main
 
+// adapted from github.com/marrasen/gunim-dmx@v0.0.0-20261018150839-750404a99f76/sacn/sacn.go
+
 import (
 	"encoding/binary"
 	"uuid"
 )
 
-// adapted from github.com/marrasen/gunim-dmx@v0.0.0-20261018150839-750404a99f76/sacn/sacn.go
+type (
+	Stream struct {
+		CID      uuid.UUID
+		Priority int
+		Source   string // 0..200
+		Universe int
+		Sequence byte
+	}
 
-const Channels = 512
+	pixel uint32
+)
 
-type Stream struct {
-	CID      uuid.UUID
-	Priority int
-	Source   string // 0..200
-	Universe int
-	Sequence byte
-}
+const (
+	channels = 512
+
+	red   = pixel(255 << 24)
+	green = pixel(255 << 16)
+	blue  = pixel(255 << 8)
+	white = pixel(255 << 0)
+)
 
 func newStream(uni int) *Stream {
 	return &Stream{
@@ -25,29 +36,31 @@ func newStream(uni int) *Stream {
 		Universe: uni,
 	}
 }
-func (s Stream) Encode(rgbw []byte) []byte {
-	n := len(rgbw) + 126
+func (s Stream) Frame(pixels []pixel) []byte {
+	n := len(pixels)*4 + 126
 	b := make([]byte, n)
+	enc := binary.BigEndian
 	// The root layer.
-	binary.BigEndian.PutUint16(b[0:], 0x0010)
+	enc.PutUint16(b[0:], 0x0010)
 	copy(b[4:], "ASC-E1.17")
-	binary.BigEndian.PutUint16(b[16:], 0x7000|uint16(n-16))
-	binary.BigEndian.PutUint32(b[18:], 0x00000004)
+	enc.PutUint16(b[16:], 0x7000|uint16(n-16))
+	enc.PutUint32(b[18:], 0x00000004)
 	copy(b[22:38], s.CID[:])
 	// The framing layer.
-	binary.BigEndian.PutUint16(b[38:], 0x7000|uint16(n-38))
-	binary.BigEndian.PutUint32(b[40:], 0x00000002)
+	enc.PutUint16(b[38:], 0x7000|uint16(n-38))
+	enc.PutUint32(b[40:], 0x00000002)
 	copy(b[44:108], s.Source)
 	b[108] = byte(min(200, max(0, s.Priority)))
 	b[111] = s.Sequence
-	binary.BigEndian.PutUint16(b[113:], uint16(s.Universe))
+	enc.PutUint16(b[113:], uint16(s.Universe))
 	// The DMP layer, which carries the start code and the channels.
-	binary.BigEndian.PutUint16(b[115:], 0x7000|uint16(n-115))
+	enc.PutUint16(b[115:], 0x7000|uint16(n-115))
 	b[117] = 0x02
 	b[118] = 0xa1
-	binary.BigEndian.PutUint16(b[121:], 0x0001)
-	binary.BigEndian.PutUint16(b[123:], Channels+1)
+	enc.PutUint16(b[121:], 0x0001)
+	enc.PutUint16(b[123:], channels+1)
 	b[125] = 0 // start code
-	copy(b[126:], rgbw[:])
+	b, _ = binary.Append(b[:126], enc, pixels)
+	// copy(b[126:], pixels[:])
 	return b
 }
