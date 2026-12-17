@@ -28,7 +28,11 @@ var (
 		"plasma":    Plasma,
 		"lava":      Lava,
 		"raindrops": Raindrops,
+		"downhill":  Downhill,
 		"splash":    Splash,
+		"cycle":     Cycle,
+		"twinkle":   Twinkle,
+		"sky":       Sky,
 	}
 
 	flagFPS  = flag.Float64("fps", 1, "Frames per second")

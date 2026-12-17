@@ -156,6 +156,59 @@ func Raindrops() show {
 	}
 }
 
+// Downhill is like Raindrops, but drops spawn at the high point of the
+// string and run downhill along both halves, like water off a draped line.
+func Downhill() show {
+	frame := make([]pixel, lights)
+	glow := make([]float64, lights) // persistent, decays each frame
+	type drop struct {
+		x, v float64 // signed distance from the high point; v points away from it
+	}
+	var drops []drop
+	return func(yield func([]pixel) bool) {
+		n := 0
+		for {
+			for i := range glow {
+				glow[i] *= 0.85
+			}
+			n++
+			if n%7 == 0 { // exactly one drop every 7 frames
+				v := 0.3 + rand.Float64()*0.7 // 0.3..1 light/frame: varied speed, still no gaps
+				if rand.Float64() < float64(waveCenter)/float64(lights-1) {
+					v = -v // the long half gets drops more often, so both sides stay equally busy
+				}
+				drops = append(drops, drop{x: (rand.Float64() - 0.5) * 2, v: v})
+			}
+			alive := drops[:0]
+			for _, d := range drops {
+				d.x += d.v
+				if d.x < -float64(waveCenter) || d.x > float64(lights-1-waveCenter) {
+					continue // ran off the low end
+				}
+				// sub-pixel: spread the drop over the two neighboring lights
+				fl := math.Floor(d.x)
+				f := d.x - fl
+				i := waveCenter + int(fl)
+				if i >= 0 && i < lights {
+					glow[i] += 1.2 * (1 - f)
+				}
+				if i+1 >= 0 && i+1 < lights {
+					glow[i+1] += 1.2 * f
+				}
+				alive = append(alive, d)
+			}
+			drops = alive
+			for i := range frame {
+				g := glow[i]
+				frame[i] = rgbw(0.4*g, 0.7*g, 1.0*g)
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // splashPalette holds the RGB colors a splash can take.
 var splashPalette = [][3]float64{
 	{1, 0.1, 0.1}, // red
@@ -215,6 +268,97 @@ func Splash() show {
 			if !yield(frame) {
 				return
 			}
+		}
+	}
+}
+
+// Cycle slowly rotates the whole string through the full spectrum, every
+// light the same color.
+func Cycle() show {
+	frame := make([]pixel, lights)
+	return func(yield func([]pixel) bool) {
+		phase := 0.0
+		for {
+			flush(frame, hsv(phase, 1, 1))
+			if !yield(frame) {
+				return
+			}
+			phase = math.Mod(phase+2, 360)
+		}
+	}
+}
+
+// Twinkle lights up random bulbs like stars and lets them fade out again.
+func Twinkle() show {
+	frame := make([]pixel, lights)
+	glow := make([]float64, lights)
+	hue := make([]float64, lights)
+	for i := range hue {
+		hue[i] = rand.Float64() * 360
+	}
+	return func(yield func([]pixel) bool) {
+		for {
+			for i := range glow {
+				glow[i] *= 0.8
+				if glow[i] < 0.05 && rand.Float64() < 0.1 {
+					glow[i] = 1
+					hue[i] = rand.Float64() * 360
+				}
+				frame[i] = hsv(hue[i], 0.3, glow[i]) // low saturation: whitish stars
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
+// Sky is a van Gogh starry night: a dark blue string where yellow stars
+// twinkle in place, each about 6 lights wide with softly fading edges, so
+// the lights under a star first glow faintly, brighten, and fade again as
+// the star passes through the line.
+func Sky() show {
+	frame := make([]pixel, lights)
+	type star struct {
+		x, age, ttl float64 // position along the string, age, total life
+	}
+	var stars []star
+	return func(yield func([]pixel) bool) {
+		t := 0.0
+		for {
+			if rand.Float64() < 0.3 {
+				// a star crosses the line in about 6 frames (t grows 0.1/frame)
+				stars = append(stars, star{x: rand.Float64() * float64(lights), ttl: 0.5 + rand.Float64()*0.3})
+			}
+			alive := stars[:0]
+			for _, s := range stars {
+				s.age += 0.1
+				if s.age < s.ttl {
+					alive = append(alive, s)
+				}
+			}
+			stars = alive
+			for i := range frame {
+				// dark blue sky with a slow swirl
+				h := 225 + 15*math.Sin(t*0.1+float64(i)*0.35)
+				v := 0.22 + 0.05*math.Sin(t*0.23+float64(i)*0.8)
+				r, g, b := hsvRGB(h, 0.85, v)
+				var w float64
+				for _, s := range stars {
+					d := float64(i) - s.x
+					a := math.Sin(math.Pi * s.age / s.ttl) // smooth rise and fall
+					sigma := 1.5 * a                       // round: narrow when faint, ~7 lights wide at the peak
+					// max, not sum: overlapping stars must not blow out to white
+					w = max(w, a*math.Exp(-d*d/(2*sigma*sigma)))
+				}
+				r += w
+				g += w // pure yellow at the peak: no blue, so the white LED stays off
+				frame[i] = rgbw(r, g, b)
+			}
+			if !yield(frame) {
+				return
+			}
+			t += 0.1
 		}
 	}
 }
