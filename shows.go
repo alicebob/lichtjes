@@ -363,6 +363,55 @@ func Sky() show {
 	}
 }
 
+// Xmas is a Christmas string: the bulbs around the high point are fixed
+// yellow like a star on top of a tree, the rest are red and green, each
+// twinkling on its own; every now and then one fades to black and comes
+// back as a random color.
+func Xmas() show {
+	frame := make([]pixel, lights)
+	type bulb struct {
+		red  bool
+		b, t float64 // brightness, target brightness
+	}
+	bulbs := make([]bulb, lights)
+	for i := range bulbs {
+		bulbs[i] = bulb{red: rand.Intn(2) == 0, b: 0.7 + rand.Float64()*0.3, t: 1}
+	}
+	return func(yield func([]pixel) bool) {
+		for {
+			for i := range frame {
+				if math.Abs(float64(i-waveCenter)) <= 2 {
+					frame[i] = yellow // fixed yellow, like a star on top
+					continue
+				}
+				bl := &bulbs[i]
+				if rand.Float64() < 0.015 {
+					bl.t = 0 // fade to black, then come back as a random color
+				} else {
+					bl.t = min(1, max(0.7, bl.t+(rand.Float64()-0.5)*0.08))
+				}
+				if bl.b < bl.t {
+					bl.b = min(bl.t, bl.b+0.06)
+				} else {
+					bl.b = max(bl.t, bl.b-0.06)
+				}
+				if bl.b <= 0 {
+					bl.red = rand.Intn(2) == 0
+					bl.t = 0.7 + rand.Float64()*0.3
+				}
+				if bl.red {
+					frame[i] = rgbw(bl.b, 0, 0)
+				} else {
+					frame[i] = rgbw(0, bl.b, 0)
+				}
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.
 func hsv(h, s, v float64) pixel {
 	r, g, b := hsvRGB(h, s, v)

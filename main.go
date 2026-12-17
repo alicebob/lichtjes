@@ -33,6 +33,7 @@ var (
 		"cycle":     Cycle,
 		"twinkle":   Twinkle,
 		"sky":       Sky,
+		"xmas":      Xmas,
 	}
 
 	flagFPS  = flag.Float64("fps", 1, "Frames per second")

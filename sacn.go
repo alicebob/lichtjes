@@ -19,10 +19,13 @@ type (
 )
 
 const (
-	red   = pixel(255 << 24)
-	green = pixel(255 << 16)
-	blue  = pixel(255 << 8)
-	white = pixel(255 << 0)
+	red     = pixel(255 << 24)
+	green   = pixel(255 << 16)
+	blue    = pixel(255 << 8)
+	white   = pixel(255 << 0)
+	yellow  = red | green
+	cyan    = green | blue
+	magenta = red | blue
 )
 
 // gammaLUT encodes a channel byte for the strip. Screens apply ~2.2 gamma but
