@@ -31,7 +31,8 @@ var (
 		"splash":    Splash,
 	}
 
-	flagFPS = flag.Float64("fps", 1, "Frames per second")
+	flagFPS  = flag.Float64("fps", 1, "Frames per second")
+	flagNOOP = flag.Bool("demo", false, "if true, don't send actual packets")
 )
 
 func main() {
@@ -55,31 +56,45 @@ func main() {
 		os.Exit(1)
 	}
 
-	fmt.Printf("server: %s:%d\n", dest, port)
+	if *flagNOOP {
+		fmt.Printf("server: not connecting\n")
+	} else {
+		fmt.Printf("server: %s:%d\n", dest, port)
+	}
 	fmt.Printf("lights: %d\n", lights)
 	fmt.Printf("fps   : %.2f\n", fps)
 	fmt.Printf("\n")
 
-	ip := net.ParseIP(dest)
-	if ip == nil {
-		log.Printf("invalid IP: %s", dest)
-		os.Exit(2)
+	var c net.Conn
+	if !*flagNOOP {
+		ip := net.ParseIP(dest)
+		if ip == nil {
+			log.Printf("invalid IP: %s", dest)
+			os.Exit(2)
+		}
+		addr := &net.UDPAddr{IP: ip, Port: port}
+		c_, err := net.DialUDP("udp4", nil, addr)
+		if err != nil {
+			log.Printf("dial error: %s", err)
+			os.Exit(3)
+		}
+		defer c_.Close()
+		c = c_
 	}
-	addr := &net.UDPAddr{IP: ip, Port: port}
-	c, err := net.DialUDP("udp4", nil, addr)
-	if err != nil {
-		log.Printf("dial error: %s", err)
-		os.Exit(3)
-	}
-	defer c.Close()
 
 	termOn := isTerminal(os.Stdout)
-	tick := time.Second / time.Duration(fps)
+	if termOn {
+		fmt.Fprint(os.Stdout, hideCursor)
+		defer fmt.Fprint(os.Stdout, showCursor)
+	}
+	tick := time.Duration(float64(time.Second) / fps)
 	s := newStream(universe)
 	for frame := range program {
 		s.Sequence++
-		if _, err := c.Write(s.Frame(frame)); err != nil {
-			log.Printf("write: %s", err)
+		if c != nil {
+			if _, err := c.Write(s.Frame(frame)); err != nil {
+				log.Printf("write: %s", err)
+			}
 		}
 		if termOn {
 			draw(os.Stdout, frame)

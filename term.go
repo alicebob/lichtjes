@@ -7,15 +7,21 @@ import (
 	"strings"
 )
 
+const (
+	hideCursor = "\x1b[?25l"
+	showCursor = "\x1b[?25h"
+)
+
 // draw renders a frame as a single line: every pixel a char.
 func draw(w io.Writer, frame []pixel) {
 	var b strings.Builder
+	b.WriteString("\r\x1b[2K") // carriage return + erase line, so no previous frame remains
 	for _, p := range frame {
 		r, g, bl := p.rgb()
 		fmt.Fprintf(&b, "\x1b[38;2;%d;%d;%dm\x1b[48;2;%d;%d;%dm▀", r, g, bl, r, g, bl)
 	}
+	b.WriteString("\x1b[0m")
 	w.Write([]byte(b.String()))
-	w.Write([]byte("\x1b[0m\n"))
 }
 
 func (p pixel) rgb() (r, g, b int) {
