@@ -22,7 +22,7 @@ func RGB() show {
 // Rainbow is RainbowWaves centered on the middle of the strip.
 func Rainbow() show { return RainbowWaves(lights / 2) }
 
-const waveCenter = 34
+const waveCenter = 33
 
 // Waves is RainbowWaves with a fixed center point.
 func Waves() show { return RainbowWaves(waveCenter) }
@@ -364,9 +364,8 @@ func Sky() show {
 }
 
 // Xmas is a Christmas string: the bulbs around the high point are fixed
-// yellow like a star on top of a tree, the rest are red and green, each
-// twinkling on its own; every now and then one fades to black and comes
-// back as a random color.
+// yellow like a star on top of a tree, the rest are full red or green;
+// every now and then one fades to black and comes back as a random color.
 func Xmas() show {
 	frame := make([]pixel, lights)
 	type bulb struct {
@@ -375,29 +374,27 @@ func Xmas() show {
 	}
 	bulbs := make([]bulb, lights)
 	for i := range bulbs {
-		bulbs[i] = bulb{red: rand.Intn(2) == 0, b: 0.7 + rand.Float64()*0.3, t: 1}
+		bulbs[i] = bulb{red: rand.Intn(2) == 0, b: 1, t: 1}
 	}
 	return func(yield func([]pixel) bool) {
 		for {
 			for i := range frame {
-				if math.Abs(float64(i-waveCenter)) <= 2 {
+				if math.Abs(float64(i-waveCenter)) <= 1 {
 					frame[i] = yellow // fixed yellow, like a star on top
 					continue
 				}
 				bl := &bulbs[i]
-				if rand.Float64() < 0.015 {
-					bl.t = 0 // fade to black, then come back as a random color
-				} else {
-					bl.t = min(1, max(0.7, bl.t+(rand.Float64()-0.5)*0.08))
+				switch {
+				case bl.b <= 0:
+					bl.red = rand.Intn(2) == 0 // come back as a random color
+					bl.t = 1
+				case bl.b >= 1 && rand.Float64() < 0.005:
+					bl.t = 0 // fade to black
 				}
 				if bl.b < bl.t {
 					bl.b = min(bl.t, bl.b+0.06)
 				} else {
 					bl.b = max(bl.t, bl.b-0.06)
-				}
-				if bl.b <= 0 {
-					bl.red = rand.Intn(2) == 0
-					bl.t = 0.7 + rand.Float64()*0.3
 				}
 				if bl.red {
 					frame[i] = rgbw(bl.b, 0, 0)
