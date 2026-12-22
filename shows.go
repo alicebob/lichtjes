@@ -288,6 +288,48 @@ func Cycle() show {
 	}
 }
 
+// Wash is like Cycle, but each new color comes from the bottom: it rises
+// from the low ends of the draped string and washes up over both halves
+// towards the high point, like liquid filling up, instead of all lights
+// changing color at once.
+func Wash() show {
+	frame := make([]pixel, lights)
+	// height of each light, normalized per half: 0 at the low ends, 1 at the high point
+	height := make([]float64, lights)
+	for i := range height {
+		if i < waveCenter {
+			height[i] = float64(i) / float64(waveCenter)
+		} else {
+			height[i] = float64(lights-1-i) / float64(lights-1-waveCenter)
+		}
+	}
+	const (
+		step = 30.0  // hue difference between washes: 12 washes per full rotation
+		edge = 0.25  // width of the soft leading edge, in normalized height
+		rise = 0.025 // how fast the wash rises per frame
+	)
+	return func(yield func([]pixel) bool) {
+		base := 0.0  // hue of the last completed wash
+		front := 0.0 // how high the new color has risen
+		for {
+			for i := range frame {
+				// mix runs from 0 (still the old color) to 1 (fully washed over);
+				// interpolate in hue, so the leading edge stays saturated
+				m := min(1, max(0, (front-height[i])/edge))
+				frame[i] = hsv(base+step*m, 1, 1)
+			}
+			if !yield(frame) {
+				return
+			}
+			front += rise
+			if front > 1+edge { // whole string washed over: start the next color
+				front = 0
+				base = math.Mod(base+step, 360)
+			}
+		}
+	}
+}
+
 // Twinkle lights up random bulbs like stars and lets them fade out again.
 func Twinkle() show {
 	frame := make([]pixel, lights)

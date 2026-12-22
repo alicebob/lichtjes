@@ -31,6 +31,7 @@ var (
 		"downhill":  Downhill,
 		"splash":    Splash,
 		"cycle":     Cycle,
+		"wash":      Wash,
 		"twinkle":   Twinkle,
 		"sky":       Sky,
 		"xmas":      Xmas,
