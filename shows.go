@@ -451,6 +451,87 @@ func Xmas() show {
 	}
 }
 
+// Quicksort visualizes Lomuto partition on a shuffled rainbow. Each value
+// is a rainbow position; sorting the values puts the colors back in order.
+// Colors stay at a steady brightness and swaps crossfade, so the show does
+// not strobe as the algorithm runs.
+func Quicksort() show {
+	frame := make([]pixel, lights)
+	values := make([]int, lights)
+	return func(yield func([]pixel) bool) {
+		const fadeFrames = 4
+
+		// draw renders a transition from from to the current values. Hue
+		// interpolation takes the short way around the color wheel.
+		draw := func(from []int, t float64) bool {
+			for k, value := range values {
+				h := float64(value) * 360 / float64(lights)
+				if t < 1 {
+					fromHue := float64(from[k]) * 360 / float64(lights)
+					h = fromHue + (math.Mod(h-fromHue+540, 360)-180)*t
+				}
+				frame[k] = hsv(h, 0.8, 0.9)
+			}
+			return yield(frame)
+		}
+		transition := func(from []int) bool {
+			for step := 1; step <= fadeFrames; step++ {
+				if !draw(from, float64(step)/float64(fadeFrames)) {
+					return false
+				}
+			}
+			return true
+		}
+		swap := func(i, j int) bool {
+			if i == j {
+				return true
+			}
+			from := append([]int(nil), values...)
+			values[i], values[j] = values[j], values[i]
+			return transition(from)
+		}
+
+		var quickSort func(lo, hi int) bool
+		quickSort = func(lo, hi int) bool {
+			if lo >= hi {
+				return true
+			}
+			pivot := values[hi]
+			i := lo
+			for j := lo; j < hi; j++ {
+				if values[j] < pivot {
+					if !swap(i, j) {
+						return false
+					}
+					i++
+				}
+			}
+			if !swap(i, hi) {
+				return false
+			}
+			return quickSort(lo, i-1) && quickSort(i+1, hi)
+		}
+
+		for i := range values {
+			values[i] = i
+		}
+		for {
+			for n := 0; n < 8; n++ { // rest on the sorted rainbow
+				if !draw(values, 1) {
+					return
+				}
+			}
+			from := append([]int(nil), values...)
+			rand.Shuffle(lights, func(i, j int) {
+				values[i], values[j] = values[j], values[i]
+			})
+			if !transition(from) || !quickSort(0, lights-1) {
+				return
+			}
+		}
+	}
+}
+
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.
 func hsv(h, s, v float64) pixel {
 	r, g, b := hsvRGB(h, s, v)

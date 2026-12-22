@@ -35,6 +35,7 @@ var (
 		"twinkle":   Twinkle,
 		"sky":       Sky,
 		"xmas":      Xmas,
+		"quicksort": Quicksort,
 	}
 
 	flagFPS  = flag.Float64("fps", 1, "Frames per second")
