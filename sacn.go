@@ -28,13 +28,19 @@ const (
 	magenta = red | blue
 )
 
+// screenGamma is the gamma screens apply. LEDs are linear, so channel bytes
+// are gamma-encoded before sending (gammaLUT), and shows work in screen
+// space: a float f means screen byte 255*f, which is f^screenGamma of light
+// on the strip and f^screenGamma of luminance on the screen.
+const screenGamma = 2.2
+
 // gammaLUT encodes a channel byte for the strip. Screens apply ~2.2 gamma but
 // LEDs are linear, so sending raw bytes makes mid-tones render much paler on
 // the lights than in the terminal preview (washed-out, purple-ish colors).
 var gammaLUT = func() [256]byte {
 	var l [256]byte
 	for i := range l {
-		l[i] = byte(math.Round(255 * math.Pow(float64(i)/255, 2.2)))
+		l[i] = byte(math.Round(255 * math.Pow(float64(i)/255, screenGamma)))
 	}
 	return l
 }()

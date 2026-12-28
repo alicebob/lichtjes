@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 )
@@ -24,12 +25,18 @@ func draw(w io.Writer, frame []pixel) {
 	w.Write([]byte(b.String()))
 }
 
+// rgb returns the pixel as screen bytes. Channels add as light on the strip,
+// not as bytes, so each channel is decoded to light, summed with the white
+// channel, and re-encoded for the screen.
 func (p pixel) rgb() (r, g, b int) {
-	w := int(byte(p))
-	r = min(255, int(byte(p>>24))+w)
-	g = min(255, int(byte(p>>16))+w)
-	b = min(255, int(byte(p>>8))+w)
-	return
+	decode := func(shift uint) float64 {
+		return math.Pow(float64(byte(p>>shift))/255, screenGamma)
+	}
+	encode := func(l float64) int {
+		return int(math.Pow(min(1, max(0, l)), 1/screenGamma)*255 + 0.5)
+	}
+	w := decode(0)
+	return encode(decode(24) + w), encode(decode(16) + w), encode(decode(8) + w)
 }
 
 func isTerminal(f *os.File) bool {

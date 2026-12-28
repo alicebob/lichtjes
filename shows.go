@@ -263,7 +263,7 @@ func Splash() show {
 				}
 				w = min(w, 1)
 				// splash color at intensity w over a white background
-				frame[i] = pixel(rgb8(w*r)<<24 | rgb8(w*g)<<16 | rgb8(w*b)<<8 | rgb8(1-w))
+				frame[i] = rgbw(w*r+1-w, w*g+1-w, w*b+1-w)
 			}
 			if !yield(frame) {
 				return
@@ -351,6 +351,42 @@ func Twinkle() show {
 			if !yield(frame) {
 				return
 			}
+		}
+	}
+}
+
+// Candle is a warm bright yellow, like fairy lights on a winter evening.
+// Every bulb has its own slight tint and breathes on its own slow cycle,
+// and now and then one twinkles: it flashes to full white and eases back
+// to the baseline yellow.
+func Candle() show {
+	frame := make([]pixel, lights)
+	glow := make([]float64, lights) // twinkle blend: 1 is full white, 0 is the baseline; decays each frame
+	phase := make([]float64, lights)
+	tint := make([]float64, lights) // per-bulb warmth: 0 is warm yellow, 1 is light yellow
+	for i := range frame {
+		phase[i] = rand.Float64() * 2 * math.Pi
+		tint[i] = rand.Float64()
+	}
+	return func(yield func([]pixel) bool) {
+		t := 0.0
+		for {
+			for i := range frame {
+				glow[i] *= 0.85
+				if glow[i] < 0.02 && rand.Float64() < 0.002 {
+					glow[i] = 1
+				}
+				// each bulb breathes on its own slow cycle, so the string
+				// shimmers instead of pulsing in unison
+				v := 0.9 + 0.05*math.Sin(t+phase[i])
+				// warm yellow, every bulb slightly its own tint; a twinkle
+				// flashes the bulb to full white and eases back as glow decays
+				frame[i] = flash(rgbw(v, v*(0.78+0.1*tint[i]), v*(0.15+0.1*tint[i])), glow[i])
+			}
+			if !yield(frame) {
+				return
+			}
+			t += 0.03
 		}
 	}
 }
@@ -568,10 +604,41 @@ func rgb8(f float64) uint32 {
 	return uint32(min(1, max(0, f))*255 + 0.5)
 }
 
-// rgbw packs RGB floats into a pixel, moving the common part of the channels
-// into the white channel (standard RGB->RGBW conversion), so bright mixes
-// glow via the white LED instead of clipping RGB to white.
+// rgbw packs screen-space RGB floats into a pixel, moving the common part of
+// the channels into the white channel (standard RGB->RGBW conversion), so
+// bright mixes glow via the white LED instead of clipping RGB to white.
+//
+// Channels add as light on the strip, not as bytes, so the split must happen
+// in light space: decode, split, and pack back encoded. The per-channel gamma
+// in Frame then decodes to exactly f^screenGamma of light per channel,
+// matching the terminal preview.
 func rgbw(r, g, b float64) pixel {
-	w := min(r, g, b, 1)
-	return pixel(rgb8(min(1, r-w))<<24 | rgb8(min(1, g-w))<<16 | rgb8(min(1, b-w))<<8 | rgb8(w))
+	r = min(1, max(0, r))
+	g = min(1, max(0, g))
+	b = min(1, max(0, b))
+	lr, lg, lb := math.Pow(r, screenGamma), math.Pow(g, screenGamma), math.Pow(b, screenGamma)
+	w := min(lr, lg, lb)
+	enc := func(l float64) float64 { return math.Pow(l, 1/screenGamma) }
+	return pixel(rgb8(enc(lr-w))<<24 | rgb8(enc(lg-w))<<16 | rgb8(enc(lb-w))<<8 | rgb8(enc(w)))
+}
+
+// flash blends a pixel toward full white — every LED at maximum — by t in
+// light space, so the blend looks linear to the eye. At t=1 all four
+// channels are 255: brighter than any screen color, so the terminal preview
+// clips it to white.
+func flash(p pixel, t float64) pixel {
+	if t <= 0 {
+		return p
+	}
+	dec := func(ch byte) float64 { return math.Pow(float64(ch)/255, screenGamma) }
+	enc := func(l float64) uint32 { return rgb8(math.Pow(min(1, l), 1/screenGamma)) }
+	r := dec(byte(p >> 24))
+	g := dec(byte(p >> 16))
+	b := dec(byte(p >> 8))
+	w := dec(byte(p))
+	r += (1 - r) * t
+	g += (1 - g) * t
+	b += (1 - b) * t
+	w += (1 - w) * t
+	return pixel(enc(r)<<24 | enc(g)<<16 | enc(b)<<8 | enc(w))
 }

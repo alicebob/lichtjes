@@ -33,6 +33,7 @@ var (
 		"cycle":     Cycle,
 		"wash":      Wash,
 		"twinkle":   Twinkle,
+		"candle":    Candle,
 		"sky":       Sky,
 		"xmas":      Xmas,
 		"quicksort": Quicksort,
