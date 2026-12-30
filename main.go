@@ -36,6 +36,7 @@ var (
 		"candle":    Candle,
 		"sky":       Sky,
 		"xmas":      Xmas,
+		"inchworm":  Inchworm,
 		"quicksort": Quicksort,
 	}
 

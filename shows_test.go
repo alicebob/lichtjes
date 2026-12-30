@@ -65,3 +65,115 @@ func TestHSVPipeline(t *testing.T) {
 		}
 	}
 }
+
+// TestInchworm pins the gait: the worm enters from alternating sides, crawls
+// monotonically across the string, and the body stretches by one leg gap and
+// contracts back as the legs step front to back. Inchworm uses no rand, so
+// this test is fully deterministic.
+func TestInchworm(t *testing.T) {
+	bg := rgbw(0, 0.3, 0)
+	bgr, bgg, bgb := bg.rgb()
+	if !(bgg > bgr && bgg > bgb) {
+		t.Fatalf("background not green: %d,%d,%d", bgr, bgg, bgb)
+	}
+	type info struct {
+		lo, hi int
+		legs   int
+		center float64
+	}
+	var infos []info
+	const frames = 1300 // two full passes plus the pauses between them
+	n := 0
+	for frame := range Inchworm() {
+		n++
+		lo, hi, cnt, legs := lights, -1, 0, 0
+		sum := 0.0
+		for i, p := range frame {
+			r, g, b := p.rgb()
+			if r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 {
+				t.Fatalf("frame %d light %d: insane pixel %d,%d,%d", n, i, r, g, b)
+			}
+			if p != bg {
+				lo = min(lo, i)
+				hi = max(hi, i)
+				cnt++
+				sum += float64(i)
+				if r > 150 && g > 100 && b < 100 {
+					legs++
+				}
+			}
+		}
+		cur := info{lo: -1, hi: -1}
+		if cnt > 0 {
+			cur = info{lo: lo, hi: hi, legs: legs, center: sum / float64(cnt)}
+		}
+		infos = append(infos, cur)
+		if n >= frames {
+			break
+		}
+	}
+	// passes are contiguous runs of frames with the worm on the string
+	type pass struct{ start, end int }
+	var passes []pass
+	for i, cur := range infos {
+		if cur.lo >= 0 && (i == 0 || infos[i-1].lo < 0) {
+			passes = append(passes, pass{start: i})
+		}
+		if cur.lo < 0 && i > 0 && infos[i-1].lo >= 0 {
+			passes[len(passes)-1].end = i
+		}
+	}
+	if infos[len(infos)-1].lo >= 0 {
+		passes[len(passes)-1].end = len(infos)
+	}
+	if len(passes) < 2 {
+		t.Fatalf("expected at least 2 passes in %d frames, got %d", frames, len(passes))
+	}
+	for pi, p := range passes {
+		var sum float64
+		cnt := 0
+		for i := p.start; i < p.start+5 && i < p.end; i++ {
+			sum += infos[i].center
+			cnt++
+		}
+		entry := sum / float64(cnt)
+		mid := float64(lights) / 2
+		if pi%2 == 0 && entry > mid {
+			t.Errorf("pass %d: expected entry from the left, center %.1f", pi, entry)
+		}
+		if pi%2 == 1 && entry < mid {
+			t.Errorf("pass %d: expected entry from the right, center %.1f", pi, entry)
+		}
+		dir := 1.0
+		if entry > mid {
+			dir = -1
+		}
+		prev := infos[p.start].center
+		maxWidth, minWidth, legFrames := 0, lights, 0
+		for i := p.start; i < p.end; i++ {
+			c := infos[i].center
+			if dir*(c-prev) < -0.01 {
+				t.Errorf("pass %d frame %d: crawl went backwards (%.1f -> %.1f)", pi, i, prev, c)
+				break
+			}
+			prev = c
+			if infos[i].lo >= 2 && infos[i].hi <= lights-3 { // fully on screen
+				w := infos[i].hi - infos[i].lo + 1
+				maxWidth = max(maxWidth, w)
+				minWidth = min(minWidth, w)
+				if infos[i].legs >= 2 && infos[i].legs <= 8 {
+					legFrames++
+				}
+			}
+		}
+		if p.end == len(infos) {
+			continue // truncated by the frame limit; width needs a full pass
+		}
+		if maxWidth < 14 || minWidth > 12 || maxWidth-minWidth < 4 {
+			t.Errorf("pass %d: body width %d..%d, want a one-leg-gap stretch around 11..15", pi, minWidth, maxWidth)
+		}
+		if legFrames == 0 {
+			t.Errorf("pass %d: no fully-on-screen frame with yellow legs", pi)
+		}
+	}
+}

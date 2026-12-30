@@ -487,6 +487,94 @@ func Xmas() show {
 	}
 }
 
+// Inchworm is a Christmas inchworm: a red body with yellow legs in the blbb
+// pattern crawls over a dim green string. It inches forward in surges: the
+// front leg reaches out and the body stretches, then each leg behind it
+// catches up in turn, so the stretch ripples back to the tail. It enters
+// from one side, exits the other, and returns from the opposite side.
+func Inchworm() show {
+	frame := make([]pixel, lights)
+	const (
+		legGap      = 4.0 // lights between legs: the blbb pattern
+		legCount    = 3
+		stepFrames  = 12  // frames per leg step
+		pauseFrames = 25  // green beat between passes
+		edge        = 0.7 // soft fade just outside the body ends, in lights
+	)
+	bg := rgbw(0, 0.3, 0)
+	legs := make([]float64, legCount)
+	dir := 1 // +1 crawls left to right, -1 right to left
+	step := legCount - 1
+	from := 0.0 // stepping leg's position when its step started
+	stepT := 0  // frames into the current step
+	pause := 0
+	reset := func() {
+		for k := range legs {
+			legs[k] = -3 - float64(legCount-1-k)*legGap
+		}
+		step = legCount - 1
+		from = legs[step]
+		stepT = 0
+	}
+	reset()
+	return func(yield func([]pixel) bool) {
+		for {
+			if pause > 0 {
+				pause--
+				flush(frame, bg)
+				if !yield(frame) {
+					return
+				}
+				continue
+			}
+			// the stepping leg surges forward by legGap, easing in and out
+			stepT++
+			p := min(1, float64(stepT)/float64(stepFrames))
+			legs[step] = from + legGap*p*p*(3-2*p)
+			if stepT >= stepFrames {
+				step = (step + legCount - 1) % legCount // next leg behind, wrapping to the front
+				from = legs[step]
+				stepT = 0
+			}
+			if legs[0]-1 > float64(lights-1) { // whole body off the far end
+				dir = -dir
+				pause = pauseFrames
+				reset()
+			}
+			tail := legs[0] - 1
+			head := legs[legCount-1] + 1
+			for i := range frame {
+				x := float64(i)
+				if dir < 0 {
+					x = float64(lights - 1 - i)
+				}
+				r, g, b := 0.0, 0.3, 0.0 // green background
+				if cov := min(1, max(0, min(x-tail+edge, head+edge-x)/edge)); cov > 0 {
+					r += (1 - r) * cov // red body
+					g += (0 - g) * cov
+					b += (0 - b) * cov
+				}
+				for _, legPos := range legs {
+					d := x - legPos
+					if d < 0 {
+						d = -d
+					}
+					if d < 1 {
+						leg := 1 - d // yellow leg, shared between two lights when between them
+						r += (1 - r) * leg
+						g += (1 - g) * leg
+						b += (0 - b) * leg
+					}
+				}
+				frame[i] = rgbw(r, g, b)
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // Quicksort visualizes Lomuto partition on a shuffled rainbow. Each value
 // is a rainbow position; sorting the values puts the colors back in order.
 // Colors stay at a steady brightness and swaps crossfade, so the show does
