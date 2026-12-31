@@ -575,6 +575,89 @@ func Inchworm() show {
 	}
 }
 
+// Noise fills the string with totally random bright colors, then keeps
+// picking random lights and fading them to new random colors. Fades travel
+// the short way around the hue wheel and never dip below the brightness
+// floor, so nothing goes dark or muddy. Tuned for 5 fps.
+func Noise() show {
+	frame := make([]pixel, lights)
+	const (
+		fadeFrames = 10.0 // frames per color fade; 2s at 5 fps
+		eventP     = 0.35 // chance per frame of starting a new fade
+		minV       = 0.65 // brightness floor: nothing too dark
+		minS       = 0.6  // saturation floor: colors stay vivid
+		minHueGap  = 30.0 // a new color must differ at least this much in hue
+	)
+	type color struct{ h, s, v float64 }
+	type fade struct {
+		from, to color
+		t        float64
+		active   bool
+	}
+	randomColor := func() color {
+		return color{
+			h: rand.Float64() * 360,
+			s: minS + rand.Float64()*(1-minS),
+			v: minV + rand.Float64()*(1-minV),
+		}
+	}
+	hueGap := func(a, b float64) float64 {
+		d := math.Mod(b-a+540, 360) - 180
+		if d < 0 {
+			d = -d
+		}
+		return d
+	}
+	lerp := func(a, b color, t float64) color {
+		return color{
+			h: a.h + (math.Mod(b.h-a.h+540, 360)-180)*t,
+			s: a.s + (b.s-a.s)*t,
+			v: a.v + (b.v-a.v)*t,
+		}
+	}
+	cur := make([]color, lights)
+	fades := make([]fade, lights)
+	for i := range cur {
+		cur[i] = randomColor()
+	}
+	return func(yield func([]pixel) bool) {
+		for {
+			// advance active fades
+			for i := range cur {
+				f := &fades[i]
+				if !f.active {
+					continue
+				}
+				f.t += 1 / fadeFrames
+				if f.t >= 1 {
+					cur[i] = f.to
+					f.active = false
+				} else {
+					t := f.t * f.t * (3 - 2*f.t) // smoothstep
+					cur[i] = lerp(f.from, f.to, t)
+				}
+			}
+			// start a new fade on a random light that isn't already fading
+			if rand.Float64() < eventP {
+				i := rand.Intn(lights)
+				if !fades[i].active {
+					to := randomColor()
+					for tries := 0; tries < 5 && hueGap(cur[i].h, to.h) < minHueGap; tries++ {
+						to = randomColor()
+					}
+					fades[i] = fade{from: cur[i], to: to, active: true}
+				}
+			}
+			for i := range frame {
+				frame[i] = hsv(cur[i].h, cur[i].s, cur[i].v)
+			}
+			if !yield(frame) {
+				return
+			}
+		}
+	}
+}
+
 // Quicksort visualizes Lomuto partition on a shuffled rainbow. Each value
 // is a rainbow position; sorting the values puts the colors back in order.
 // Colors stay at a steady brightness and swaps crossfade, so the show does

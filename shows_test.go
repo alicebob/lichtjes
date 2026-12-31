@@ -2,6 +2,7 @@ package main
 
 import (
 	"math"
+	"slices"
 	"testing"
 )
 
@@ -176,4 +177,76 @@ func TestInchworm(t *testing.T) {
 			t.Errorf("pass %d: no fully-on-screen frame with yellow legs", pi)
 		}
 	}
+}
+
+// TestNoise pins the invariants of the Noise show: every pixel stays above
+// the brightness floor, fades are gradual rather than strobing, the initial
+// frame is genuinely random, and colors actually change over time. Noise
+// uses rand, so the change-count assertions carry wide margins.
+func TestNoise(t *testing.T) {
+	const frames = 600 // two minutes at the intended 5 fps
+	minBright := 255   // smallest max-channel over all pixels (brightness floor)
+	maxStep := 0       // largest single-frame channel jump on one light
+	maxChanged := 0    // most lights changing in a single frame
+	changed := make([]bool, lights)
+	distinct := map[pixel]bool{}
+	var prev []pixel
+	n := 0
+	for frame := range Noise() {
+		n++
+		if n == 1 {
+			for _, p := range frame {
+				distinct[p] = true
+			}
+		}
+		perFrame := 0
+		for i, p := range frame {
+			r, g, b := p.rgb()
+			minBright = min(minBright, max(r, max(g, b)))
+			if prev != nil {
+				pr, pg, pb := prev[i].rgb()
+				step := max(iabs(r-pr), max(iabs(g-pg), iabs(b-pb)))
+				maxStep = max(maxStep, step)
+				if step > 8 {
+					changed[i] = true
+					perFrame++
+				}
+			}
+		}
+		maxChanged = max(maxChanged, perFrame)
+		prev = slices.Clone(frame)
+		if n >= frames {
+			break
+		}
+	}
+	nChanged := 0
+	for _, c := range changed {
+		if c {
+			nChanged++
+		}
+	}
+	t.Logf("min brightness %d, max frame step %d, max changed/frame %d, lights changed %d/%d, distinct first frame %d",
+		minBright, maxStep, maxChanged, nChanged, lights, len(distinct))
+	if minBright < 160 {
+		t.Errorf("pixel too dark: max channel %d, want >= 160", minBright)
+	}
+	if maxStep > 160 {
+		t.Errorf("fade too abrupt: channel jumped %d in one frame", maxStep)
+	}
+	if maxChanged > 15 {
+		t.Errorf("too many lights changing at once: %d", maxChanged)
+	}
+	if len(distinct) < 40 {
+		t.Errorf("first frame not random enough: %d distinct colors", len(distinct))
+	}
+	if nChanged < 40 {
+		t.Errorf("too few lights changed color: %d/%d", nChanged, lights)
+	}
+}
+
+func iabs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }
