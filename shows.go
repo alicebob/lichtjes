@@ -658,6 +658,135 @@ func Noise() show {
 	}
 }
 
+// Netflix evokes the light-stripe curtain from the ident: each light is one
+// vertical stripe, colored in the reference's warm-to-cool gradient (cream and
+// magenta between the warm and cool ends, not a plain rainbow). The curtain
+// fans out from a central bar, drifts along the string, and contracts again.
+// Tuned for 5 fps.
+func Netflix() show {
+	frame := make([]pixel, lights)
+	const (
+		fanF   = 10  // frames to fan the curtain out from the center bar
+		driftF = 40  // frames the full curtain drifts
+		foldF  = 10  // frames to contract back to the bar
+		beatF  = 5   // dark frames between loops
+		driftA = 6.0 // how far the stripe pattern slides, in lights
+	)
+	total := fanF + driftF + foldF + beatF
+	bg := rgbw(0.02, 0.02, 0.02)
+	center := float64(lights-1) / 2
+
+	// gradient anchors approximating the reference curtain, left to right:
+	// warm reds and golds, a cream/white zone, then pink, magenta, purple,
+	// blue, cyan, and a teal hint at the far end -- not a plain rainbow.
+	anchors := [][4]float64{
+		{0.00, 0.30, 0.02, 0.02},
+		{0.08, 0.90, 0.05, 0.04},
+		{0.16, 1.00, 0.20, 0.03},
+		{0.24, 1.00, 0.45, 0.05},
+		{0.32, 1.00, 0.75, 0.15},
+		{0.40, 1.00, 0.95, 0.75},
+		{0.46, 1.00, 0.90, 0.85},
+		{0.52, 1.00, 0.45, 0.60},
+		{0.58, 0.90, 0.10, 0.60},
+		{0.64, 0.55, 0.10, 0.80},
+		{0.70, 0.25, 0.15, 0.95},
+		{0.76, 0.08, 0.25, 1.00},
+		{0.82, 0.05, 0.15, 0.85},
+		{0.88, 0.10, 0.55, 1.00},
+		{0.94, 0.10, 0.85, 1.00},
+		{1.00, 0.15, 0.90, 0.70},
+	}
+	gradient := func(x float64) (float64, float64, float64) {
+		x = min(1, max(0, x))
+		for j := 1; j < len(anchors); j++ {
+			if x <= anchors[j][0] {
+				a, b := anchors[j-1], anchors[j]
+				t := (x - a[0]) / (b[0] - a[0])
+				return a[1] + (b[1]-a[1])*t, a[2] + (b[2]-a[2])*t, a[3] + (b[3]-a[3])*t
+			}
+		}
+		l := anchors[len(anchors)-1]
+		return l[1], l[2], l[3]
+	}
+	fract := func(x float64) float64 { return x - math.Floor(x) }
+	// stripe returns the color of pattern stripe j: the gradient plus a
+	// deterministic per-stripe brightness jitter so neighbors differ.
+	stripe := func(j float64) (float64, float64, float64) {
+		r, g, b := gradient(j / float64(lights-1))
+		jitter := 0.8 + 0.4*fract(math.Sin(j*12.9898)*43758.5453)
+		return r * jitter, g * jitter, b * jitter
+	}
+	// patternColor samples the stripe pattern at fractional position s,
+	// blending neighboring stripes so the pattern slides smoothly.
+	patternColor := func(s float64) (float64, float64, float64) {
+		j := math.Floor(s)
+		fr := s - j
+		r0, g0, b0 := stripe(j)
+		r1, g1, b1 := stripe(j + 1)
+		return r0 + (r1-r0)*fr, g0 + (g1-g0)*fr, b0 + (b1-b0)*fr
+	}
+	t := 0
+	return func(yield func([]pixel) bool) {
+		for {
+			if t >= fanF+driftF+foldF {
+				flush(frame, bg) // dark beat between loops
+				if !yield(frame) {
+					return
+				}
+				t = (t + 1) % total
+				continue
+			}
+			// the stripe pattern sways along the string, one sine per loop
+			drift := driftA * math.Sin(2*math.Pi*float64(t)/float64(total))
+			// lit window around the center: fans out, holds, contracts
+			halfW := float64(lights) / 2
+			glint := 0.0
+			switch {
+			case t < fanF:
+				p := float64(t) / float64(fanF)
+				halfW = 1 + (float64(lights)/2-1)*p*p*(3-2*p)
+				glint = 1
+			case t < fanF+driftF:
+				// full curtain
+			default:
+				p := float64(t-fanF-driftF) / float64(foldF)
+				halfW = 1 + (float64(lights)/2-1)*(1-p*p*(3-2*p))
+				glint = 1
+			}
+			for i := range frame {
+				edge := math.Abs(float64(i)-center) - halfW
+				if edge > 1.5 {
+					frame[i] = bg
+					continue
+				}
+				win := 1.0
+				if edge > 0 {
+					win = 1 - edge/1.5 // soft fade at the window edge
+				}
+				r, g, b := patternColor(float64(i) - drift)
+				// slow brightness wave traveling along the stripes
+				sh := 1 + 0.25*math.Sin(4*math.Pi*float64(t)/float64(total)-float64(i)*0.35)
+				r *= sh * win
+				g *= sh * win
+				b *= sh * win
+				if glint > 0 { // bright glint at the fan/fold front edge
+					e := edge / 1.2
+					gl := glint * 0.9 * math.Exp(-e*e)
+					r += (1 - r) * gl
+					g += (0.85 - g) * gl
+					b += (0.85 - b) * gl
+				}
+				frame[i] = rgbw(r, g, b)
+			}
+			if !yield(frame) {
+				return
+			}
+			t = (t + 1) % total
+		}
+	}
+}
+
 // Quicksort visualizes Lomuto partition on a shuffled rainbow. Each value
 // is a rainbow position; sorting the values puts the colors back in order.
 // Colors stay at a steady brightness and swaps crossfade, so the show does

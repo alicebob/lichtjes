@@ -38,6 +38,7 @@ var (
 		"xmas":      Xmas,
 		"inchworm":  Inchworm,
 		"noise":     Noise,
+		"netflix":   Netflix,
 		"quicksort": Quicksort,
 	}
 

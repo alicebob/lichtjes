@@ -250,3 +250,114 @@ func iabs(x int) int {
 	}
 	return x
 }
+
+// TestNetflix pins the stripe-curtain structure: it loops exactly, fans out
+// from a central bar with glints, holds a full curtain with a warm-left/cool-right
+// gradient, drifts, contracts, and ends dark.
+// Netflix uses no rand, so this test is fully deterministic. Phase boundaries
+// mirror the show's constants (fanF=10, driftF=40, foldF=10, beatF=5).
+func TestNetflix(t *testing.T) {
+	const total = 65 // fanF + driftF + foldF + beatF
+	bg := rgbw(0.02, 0.02, 0.02)
+	var frames [][]pixel
+	n := 0
+	for frame := range Netflix() {
+		frames = append(frames, slices.Clone(frame))
+		n++
+		if n >= 2*total {
+			break
+		}
+	}
+	lit := func(f int) []int {
+		var idx []int
+		for i, p := range frames[f] {
+			if p != bg {
+				idx = append(idx, i)
+			}
+		}
+		return idx
+	}
+	// the show loops exactly
+	for i := 0; i < total; i++ {
+		if !slices.Equal(frames[i], frames[i+total]) {
+			t.Fatalf("frame %d differs between loops", i)
+		}
+	}
+	// frame 0 is a small bar at the center
+	bar := lit(0)
+	if len(bar) == 0 || len(bar) > 8 {
+		t.Errorf("frame 0: expected a small center bar, got %d lit lights", len(bar))
+	}
+	for _, i := range bar {
+		if iabs(i-24) > 4 && iabs(i-25) > 4 {
+			t.Errorf("frame 0: lit light %d far from center", i)
+		}
+	}
+	// the curtain fans out: lit count grows during the fan phase
+	prev := len(bar)
+	for f := 1; f < 10; f++ {
+		c := len(lit(f))
+		if c < prev {
+			t.Errorf("fan frame %d: lit count shrank (%d -> %d)", f, prev, c)
+		}
+		prev = c
+	}
+	// full curtain during drift: every light lit
+	for i, p := range frames[10] {
+		if p == bg {
+			t.Errorf("frame 10 light %d still dark at full curtain", i)
+		}
+	}
+	// warm left, cool right during the drift
+	var lr, lb, rr, rb int
+	for f := 12; f < 50; f += 6 {
+		for i := 0; i <= 10; i++ {
+			r, _, b := frames[f][i].rgb()
+			lr += r
+			lb += b
+		}
+		for i := 40; i < lights; i++ {
+			r, _, b := frames[f][i].rgb()
+			rr += r
+			rb += b
+		}
+	}
+	// glints at the fan front
+	glint := 0
+	for f := 0; f < 10; f++ {
+		for _, p := range frames[f] {
+			_, g, _ := p.rgb()
+			glint = max(glint, g)
+		}
+	}
+	t.Logf("leftR=%d leftB=%d rightR=%d rightB=%d glint=%d", lr, lb, rr, rb, glint)
+	if lr < lb+30 {
+		t.Errorf("left side not warm: r sum %d vs b sum %d", lr, lb)
+	}
+	if rb < rr+30 {
+		t.Errorf("right side not cool: b sum %d vs r sum %d", rb, rr)
+	}
+	if glint < 100 {
+		t.Errorf("no glint at the fan front (max g channel %d)", glint)
+	}
+	// the pattern drifts: frames differ across the drift phase
+	if slices.Equal(frames[12], frames[40]) {
+		t.Errorf("stripe pattern did not drift")
+	}
+	// the curtain contracts during the fold and the beat is dark
+	prev = len(lit(50))
+	for f := 51; f < 60; f++ {
+		c := len(lit(f))
+		if c > prev {
+			t.Errorf("fold frame %d: lit count grew (%d -> %d)", f, prev, c)
+		}
+		prev = c
+	}
+	for f := 60; f < total; f++ {
+		for i, p := range frames[f] {
+			if p != bg {
+				t.Errorf("beat frame %d light %d not dark", f, i)
+			}
+		}
+	}
+}
