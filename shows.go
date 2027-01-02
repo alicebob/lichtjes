@@ -1,6 +1,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"math"
 	"math/rand"
 )
@@ -666,9 +668,9 @@ func Noise() show {
 func Netflix() show {
 	frame := make([]pixel, lights)
 	const (
-		fanF   = 10  // frames to fan the curtain out from the center bar
+		fanF   = 30  // frames to fan the curtain out from the center bar (slow)
 		driftF = 40  // frames the full curtain drifts
-		foldF  = 10  // frames to contract back to the bar
+		foldF  = 30  // frames to contract back to the bar (slow)
 		beatF  = 5   // dark frames between loops
 		driftA = 6.0 // how far the stripe pattern slides, in lights
 	)
@@ -866,6 +868,150 @@ func Quicksort() show {
 			}
 		}
 	}
+}
+
+// PlayPNG scrolls an image down the string one row per frame, looping
+// endlessly: frame t shows row t, top to bottom. The image is box-sampled to
+// lights wide, and a short fade at both ends of the loop hides the seam, so
+// any image loops without a visible jump.
+func PlayPNG(img image.Image) show {
+	b := img.Bounds()
+	w, h := max(b.Dx(), 1), max(b.Dy(), 1)
+	fade := min(6, h/4) // frames fading in/out at the loop seam
+	// box-sample the image to lights wide, in screen-space floats
+	rows := make([][][3]float64, h)
+	for y := 0; y < h; y++ {
+		rows[y] = make([][3]float64, lights)
+		for i := 0; i < lights; i++ {
+			xa := b.Min.X + i*w/lights
+			xb := b.Min.X + (i+1)*w/lights
+			if xb <= xa { // image narrower than the string
+				xb = xa + 1
+			}
+			xa = min(xa, b.Max.X-1)
+			xb = min(xb, b.Max.X)
+			var r, g, bl float64
+			n := 0
+			for x := xa; x < xb; x++ {
+				c := color.RGBAModel.Convert(img.At(x, b.Min.Y+y)).(color.RGBA)
+				r += float64(c.R) / 255
+				g += float64(c.G) / 255
+				bl += float64(c.B) / 255
+				n++
+			}
+			rows[y][i] = [3]float64{r / float64(n), g / float64(n), bl / float64(n)}
+		}
+	}
+	frame := make([]pixel, lights)
+	t := 0
+	return func(yield func([]pixel) bool) {
+		for {
+			env := 1.0
+			if t < fade {
+				p := float64(t) / float64(fade)
+				env = p * p * (3 - 2*p)
+			} else if t >= h-fade {
+				p := float64(h-1-t) / float64(fade)
+				env = p * p * (3 - 2*p)
+			}
+			for i := range frame {
+				c := rows[t][i]
+				frame[i] = rgbw(c[0]*env, c[1]*env, c[2]*env)
+			}
+			if !yield(frame) {
+				return
+			}
+			t = (t + 1) % h
+		}
+	}
+}
+
+// Fractal plays the upper half of the Mandelbrot set as a scrolling image:
+// warm cyclic contour bands outside the set, orbit-trap contours inside it.
+// Tuned for 10 fps.
+func Fractal() show {
+	const (
+		rows    = 280
+		maxIter = 1000
+		ss      = 3     // supersamples per light, per axis
+		period  = 25.0  // exterior palette cycles, in iterations
+		trap    = 25.0  // interior orbit-trap contour density
+		bail    = 256.0 // escape radius
+	)
+	// viewport: real [x0,x1], imag [y0,y1]; row 0 is the top (y1). Kept above
+	// the real axis: the set mirrors there, which would bounce the scroll.
+	x0, x1 := -1.8, 0.6
+	y0, y1 := 0.05, 1.45
+	// exterior: ember -> red -> orange -> gold -> cream -> ember (cyclic)
+	anchors := [][4]float64{
+		{0.00, 0.35, 0.03, 0.05},
+		{0.25, 0.90, 0.15, 0.03},
+		{0.50, 1.00, 0.55, 0.08},
+		{0.70, 1.00, 0.85, 0.30},
+		{0.88, 1.00, 0.97, 0.75},
+		{1.00, 0.35, 0.03, 0.05},
+	}
+	// interior: dim ember with brighter contours (cyclic)
+	ianchors := [][4]float64{
+		{0.00, 0.22, 0.03, 0.05},
+		{0.50, 0.45, 0.10, 0.04},
+		{1.00, 0.22, 0.03, 0.05},
+	}
+	grad := func(as [][4]float64, t float64) (float64, float64, float64) {
+		t = min(1, max(0, t))
+		for j := 1; j < len(as); j++ {
+			if t <= as[j][0] {
+				a, b := as[j-1], as[j]
+				f := (t - a[0]) / (b[0] - a[0])
+				return a[1] + (b[1]-a[1])*f, a[2] + (b[2]-a[2])*f, a[3] + (b[3]-a[3])*f
+			}
+		}
+		l := as[len(as)-1]
+		return l[1], l[2], l[3]
+	}
+	// mandel returns the screen-space color of point c: smooth escape-time
+	// bands outside the set, orbit-trap (min |z|) contours inside.
+	mandel := func(cx, cy float64) (float64, float64, float64) {
+		zx, zy := 0.0, 0.0
+		minz := math.Inf(1)
+		for n := 0; n < maxIter; n++ {
+			zx, zy = zx*zx-zy*zy+cx, 2*zx*zy+cy
+			z2 := zx*zx + zy*zy
+			if z2 < minz {
+				minz = z2
+			}
+			if z2 > bail*bail {
+				mu := float64(n) + 1 - math.Log(math.Log(math.Sqrt(z2))/math.Log(bail))/math.Log(2)
+				t := mu / period
+				return grad(anchors, t-math.Floor(t))
+			}
+		}
+		t := math.Sqrt(minz) * trap
+		return grad(ianchors, t-math.Floor(t))
+	}
+	img := image.NewRGBA(image.Rect(0, 0, lights, rows))
+	dx := (x1 - x0) / float64(lights)
+	dy := (y1 - y0) / float64(rows)
+	for f := 0; f < rows; f++ {
+		cy := y1 - (float64(f)+0.5)*dy
+		for i := 0; i < lights; i++ {
+			cx := x0 + (float64(i)+0.5)*dx
+			var r, g, b float64
+			for sx := 0; sx < ss; sx++ {
+				for sy := 0; sy < ss; sy++ {
+					px := cx + ((float64(sx)+0.5)/float64(ss)-0.5)*dx
+					py := cy + ((float64(sy)+0.5)/float64(ss)-0.5)*dy
+					rr, gg, bb := mandel(px, py)
+					r += rr
+					g += gg
+					b += bb
+				}
+			}
+			n := float64(ss * ss)
+			img.SetRGBA(i, f, color.RGBA{uint8(rgb8(r / n)), uint8(rgb8(g / n)), uint8(rgb8(b / n)), 255})
+		}
+	}
+	return PlayPNG(img)
 }
 
 // hsv converts a color in HSV (h in degrees, s and v in [0,1]) to a pixel.

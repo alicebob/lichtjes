@@ -40,6 +40,7 @@ var (
 		"noise":     Noise,
 		"netflix":   Netflix,
 		"quicksort": Quicksort,
+		"fractal":   Fractal,
 	}
 
 	flagFPS  = flag.Float64("fps", 1, "Frames per second")

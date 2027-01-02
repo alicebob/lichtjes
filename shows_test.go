@@ -1,6 +1,8 @@
 package main
 
 import (
+	"image"
+	"image/color"
 	"math"
 	"slices"
 	"testing"
@@ -255,9 +257,15 @@ func iabs(x int) int {
 // from a central bar with glints, holds a full curtain with a warm-left/cool-right
 // gradient, drifts, contracts, and ends dark.
 // Netflix uses no rand, so this test is fully deterministic. Phase boundaries
-// mirror the show's constants (fanF=10, driftF=40, foldF=10, beatF=5).
+// mirror the show's constants (fanF=30, driftF=40, foldF=30, beatF=5).
 func TestNetflix(t *testing.T) {
-	const total = 65 // fanF + driftF + foldF + beatF
+	const (
+		fanF   = 30
+		driftF = 40
+		foldF  = 30
+		beatF  = 5
+		total  = fanF + driftF + foldF + beatF
+	)
 	bg := rgbw(0.02, 0.02, 0.02)
 	var frames [][]pixel
 	n := 0
@@ -295,7 +303,7 @@ func TestNetflix(t *testing.T) {
 	}
 	// the curtain fans out: lit count grows during the fan phase
 	prev := len(bar)
-	for f := 1; f < 10; f++ {
+	for f := 1; f < fanF; f++ {
 		c := len(lit(f))
 		if c < prev {
 			t.Errorf("fan frame %d: lit count shrank (%d -> %d)", f, prev, c)
@@ -303,14 +311,14 @@ func TestNetflix(t *testing.T) {
 		prev = c
 	}
 	// full curtain during drift: every light lit
-	for i, p := range frames[10] {
+	for i, p := range frames[fanF] {
 		if p == bg {
-			t.Errorf("frame 10 light %d still dark at full curtain", i)
+			t.Errorf("frame %d light %d still dark at full curtain", fanF, i)
 		}
 	}
 	// warm left, cool right during the drift
 	var lr, lb, rr, rb int
-	for f := 12; f < 50; f += 6 {
+	for f := fanF + 2; f < fanF+driftF-2; f += 6 {
 		for i := 0; i <= 10; i++ {
 			r, _, b := frames[f][i].rgb()
 			lr += r
@@ -324,7 +332,7 @@ func TestNetflix(t *testing.T) {
 	}
 	// glints at the fan front
 	glint := 0
-	for f := 0; f < 10; f++ {
+	for f := 0; f < fanF; f++ {
 		for _, p := range frames[f] {
 			_, g, _ := p.rgb()
 			glint = max(glint, g)
@@ -341,23 +349,203 @@ func TestNetflix(t *testing.T) {
 		t.Errorf("no glint at the fan front (max g channel %d)", glint)
 	}
 	// the pattern drifts: frames differ across the drift phase
-	if slices.Equal(frames[12], frames[40]) {
+	if slices.Equal(frames[fanF+2], frames[fanF+driftF-10]) {
 		t.Errorf("stripe pattern did not drift")
 	}
 	// the curtain contracts during the fold and the beat is dark
-	prev = len(lit(50))
-	for f := 51; f < 60; f++ {
+	prev = len(lit(fanF + driftF))
+	for f := fanF + driftF + 1; f < fanF+driftF+foldF; f++ {
 		c := len(lit(f))
 		if c > prev {
 			t.Errorf("fold frame %d: lit count grew (%d -> %d)", f, prev, c)
 		}
 		prev = c
 	}
-	for f := 60; f < total; f++ {
+	for f := fanF + driftF + foldF; f < total; f++ {
 		for i, p := range frames[f] {
 			if p != bg {
 				t.Errorf("beat frame %d light %d not dark", f, i)
 			}
 		}
+	}
+}
+
+// TestPlayPNG pins the generic image scroller: rows play top to bottom, one
+// per frame, the image is box-sampled to lights wide, the loop is exact, and
+// the seam fades to black.
+func TestPlayPNG(t *testing.T) {
+	// full-width image: row y is solid red 10+y*20
+	const h = 10
+	img := image.NewRGBA(image.Rect(0, 0, lights, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < lights; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: uint8(10 + y*20), A: 255})
+		}
+	}
+	var frames [][]pixel
+	n := 0
+	for frame := range PlayPNG(img) {
+		frames = append(frames, slices.Clone(frame))
+		n++
+		if n >= 2*h {
+			break
+		}
+	}
+	// the show loops exactly
+	for i := 0; i < h; i++ {
+		if !slices.Equal(frames[i], frames[i+h]) {
+			t.Fatalf("frame %d differs between loops", i)
+		}
+	}
+	// the seam fades to black at both ends
+	for _, f := range []int{0, h - 1} {
+		for i, p := range frames[f] {
+			if p != 0 {
+				t.Errorf("frame %d light %d not black at the seam: %x", f, i, p)
+			}
+		}
+	}
+	// rows play top to bottom at full brightness (fade = min(6, h/4) = 2)
+	for _, tc := range []struct {
+		f    int
+		want uint8
+	}{{2, 50}, {5, 110}, {7, 150}} {
+		for i, p := range frames[tc.f] {
+			if p != rgbw(float64(tc.want)/255, 0, 0) {
+				t.Errorf("frame %d light %d = %x, want row color %d", tc.f, i, p, tc.want)
+			}
+		}
+	}
+	// the fade scales brightness: frame 1 is row 1 at env 0.5
+	for i, p := range frames[1] {
+		if p != rgbw(30.0/255*0.5, 0, 0) {
+			t.Errorf("fade frame 1 light %d = %x, want half of row 1", i, p)
+		}
+	}
+
+	// narrow image: 10 columns over 50 lights, so each light repeats column i/5
+	narrow := image.NewRGBA(image.Rect(0, 0, 10, 3))
+	for x := 0; x < 10; x++ {
+		narrow.SetRGBA(x, 0, color.RGBA{R: uint8(20 * x), A: 255})
+	}
+	var nf [][]pixel
+	n = 0
+	for frame := range PlayPNG(narrow) {
+		nf = append(nf, slices.Clone(frame))
+		n++
+		if n >= 3 {
+			break
+		}
+	}
+	for i, p := range nf[0] {
+		want := rgbw(float64(20*(i/5))/255, 0, 0)
+		if p != want {
+			t.Errorf("narrow light %d = %x, want column %d color %x", i, p, i/5, want)
+		}
+	}
+
+	// wide image: 100 columns box-averaged down; alternating columns average
+	// to half brightness, a solid row stays full
+	wide := image.NewRGBA(image.Rect(0, 0, 100, 2))
+	for x := 0; x < 100; x++ {
+		if x%2 == 0 {
+			wide.SetRGBA(x, 0, color.RGBA{R: 255, A: 255})
+		}
+		wide.SetRGBA(x, 1, color.RGBA{R: 255, A: 255})
+	}
+	var wf [][]pixel
+	n = 0
+	for frame := range PlayPNG(wide) {
+		wf = append(wf, slices.Clone(frame))
+		n++
+		if n >= 2 {
+			break
+		}
+	}
+	for i, p := range wf[0] {
+		if p != rgbw(0.5, 0, 0) {
+			t.Errorf("wide light %d = %x, want half-bright red", i, p)
+		}
+	}
+	for i, p := range wf[1] {
+		if p != rgbw(1, 0, 0) {
+			t.Errorf("wide row 1 light %d = %x, want full red", i, p)
+		}
+	}
+}
+
+// TestFractal pins the Mandelbrot scroll: it loops exactly, fades to black at
+// the seam, stays bright and warm, scrolls smoothly, and shows both bright
+// bands and dim interior in the same row. Deterministic: no rand.
+func TestFractal(t *testing.T) {
+	const rows = 280 // mirrors Fractal's constants
+	var frames [][]pixel
+	n := 0
+	for frame := range Fractal() {
+		frames = append(frames, slices.Clone(frame))
+		n++
+		if n >= 2*rows {
+			break
+		}
+	}
+	// the show loops exactly
+	for i := 0; i < rows; i++ {
+		if !slices.Equal(frames[i], frames[i+rows]) {
+			t.Fatalf("frame %d differs between loops", i)
+		}
+	}
+	// the seam fades to black at both ends
+	for _, f := range []int{0, rows - 1} {
+		for i, p := range frames[f] {
+			if p != 0 {
+				t.Errorf("frame %d light %d not black at the seam", f, i)
+			}
+		}
+	}
+	// bright, warm, and smooth through the middle of the pass
+	minMean := 1e9
+	maxStep := 0
+	var sumR, sumB, cnt int
+	for f := 10; f < rows-10; f++ {
+		mean := 0
+		for i, p := range frames[f] {
+			r, g, b := p.rgb()
+			m := max(r, max(g, b))
+			mean += m
+			sumR += r
+			sumB += b
+			cnt++
+			if f > 10 {
+				pr, pg, pb := frames[f-1][i].rgb()
+				maxStep = max(maxStep, iabs(m-max(pr, max(pg, pb))))
+			}
+		}
+		minMean = math.Min(minMean, float64(mean)/float64(lights))
+	}
+	t.Logf("minRowMean=%.0f maxStep=%d meanR=%d meanB=%d", minMean, maxStep, sumR/cnt, sumB/cnt)
+	if minMean < 100 {
+		t.Errorf("too dark: dimmest mid-pass row averages %.0f/255", minMean)
+	}
+	if maxStep > 150 {
+		t.Errorf("scroll too choppy: max adjacent step %d/255", maxStep)
+	}
+	if sumR < 3*sumB {
+		t.Errorf("not warm: mean r %d vs mean b %d", sumR/cnt, sumB/cnt)
+	}
+	// structure: bright bands and dim interior in the same row
+	lo, hi := 255, 0
+	for _, p := range frames[rows/2] {
+		r, g, b := p.rgb()
+		m := max(r, max(g, b))
+		lo = min(lo, m)
+		hi = max(hi, m)
+	}
+	t.Logf("mid row %d: min=%d max=%d", rows/2, lo, hi)
+	if hi < 200 || lo > 150 {
+		t.Errorf("mid row lacks contrast: min %d max %d", lo, hi)
+	}
+	// the scroll advances
+	if slices.Equal(frames[50], frames[150]) {
+		t.Errorf("frames 50 and 150 identical; scroll not advancing")
 	}
 }
